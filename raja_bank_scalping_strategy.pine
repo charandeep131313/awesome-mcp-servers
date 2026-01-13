@@ -1,0 +1,61 @@
+//@version=5
+strategy("Raja Bank Style Scalping", overlay=true)
+
+// --- User Inputs ---
+london_session = input.session("0800-1700", "London Session", group="Session Timing")
+lookback_period_start = input.session("0600-0800", "Lookback Period", group="Session Timing")
+timeZone = input.string(syminfo.timezone, "Time Zone", group="Session Timing")
+
+stop_loss_ticks = input.int(100, "Stop Loss (Ticks)", group="Risk Management")
+take_profit_ticks = input.int(200, "Take Profit (Ticks)", group="Risk Management")
+
+// --- Session Logic ---
+is_in_session(sess) =>
+    na(time(timeframe.period, sess, timeZone)) ? false : true
+
+is_lookback_period = is_in_session(lookback_period_start)
+is_london_session = is_in_session(london_session)
+
+// --- Dynamic Level Calculation ---
+var float resistance_level = na
+var float support_level = na
+
+var float lookback_high = na
+var float lookback_low = na
+
+// At the start of the lookback period, reset the high and low.
+if (is_lookback_period and not is_lookback_period[1])
+    lookback_high := high
+    lookback_low := low
+// During the rest of the lookback period, update the high and low.
+else if (is_lookback_period)
+    lookback_high := math.max(high, lookback_high)
+    lookback_low := math.min(low, lookback_low)
+
+// Set the support and resistance levels at the start of the London session.
+if (is_london_session and not is_london_session[1])
+    resistance_level := lookback_high
+    support_level := lookback_low
+
+// --- Breakout Logic ---
+breakout_above = ta.crossover(close, resistance_level)
+breakout_below = ta.crossunder(close, support_level)
+
+// --- Strategy Entry & Exit ---
+stop_loss_points = stop_loss_ticks * syminfo.mintick
+take_profit_points = take_profit_ticks * syminfo.mintick
+
+if (is_london_session and breakout_above)
+    strategy.entry("Buy", strategy.long)
+    strategy.exit("Exit Buy", "Buy", stop=close - stop_loss_points, limit=close + take_profit_points)
+
+if (is_london_session and breakout_below)
+    strategy.entry("Sell", strategy.short)
+    strategy.exit("Exit Sell", "Sell", stop=close + stop_loss_points, limit=close - take_profit_points)
+
+// --- Plotting ---
+plot(is_london_session ? resistance_level : na, "Resistance", color=color.red, style=plot.style_linebr)
+plot(is_london_session ? support_level : na, "Support", color=color.blue, style=plot.style_linebr)
+
+bgcolor(is_london_session ? color.new(color.blue, 90) : na)
+bgcolor(is_lookback_period ? color.new(color.gray, 90) : na)
